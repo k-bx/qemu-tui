@@ -4,6 +4,8 @@ A small Omarchy-native TUI for Windows VMs built on QEMU/KVM, system libvirt,
 and Btrfs. It favors fast local clones, stopped-state snapshots, predictable
 network routing, and portable storage over graphics and device passthrough.
 
+![qemu-tui showing the fictional Aurora, Borealis, and Juniper virtual machines](assets/qemu-tui-screenshot.png)
+
 ## What it does
 
 - Creates Windows 11-ready Q35/UEFI/Secure Boot/TPM 2.0 virtual machines.
