@@ -4,7 +4,7 @@ A small Omarchy-native TUI for Windows VMs built on QEMU/KVM, system libvirt,
 and Btrfs. It favors fast local clones, stopped-state snapshots, predictable
 network routing, and portable storage over graphics and device passthrough.
 
-![qemu-tui showing the fictional aurora-1 and borealis-dev virtual machines](assets/qemu-tui-screenshot.png)
+![qemu-tui showing the fictional aurora-1 and borealis-dev virtual machines](assets/qemu-tui-actual-ui.png)
 
 ## What it does
 
