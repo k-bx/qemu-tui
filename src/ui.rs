@@ -81,6 +81,7 @@ struct CreateDraft {
 enum ConfirmAction {
     Restore { vm: Uuid, snapshot: Uuid },
     ForceOff(Uuid),
+    Shutdown(Uuid),
     Finalize(Uuid),
     Display { vm: Uuid, profile: DisplayProfile },
 }
@@ -345,6 +346,9 @@ impl App {
                     });
                 match result {
                     Ok(()) => self.notice = "Opened the native SPICE console".into(),
+                    Err(error) if error.to_string().starts_with("no graphical display") => {
+                        self.notice = format!("Error: {error:#}");
+                    }
                     Err(_) => self.pending_viewer = Some((id, since)),
                 }
             }
@@ -481,7 +485,10 @@ impl App {
         self.helper_request(Request::Shutdown {
             vm: RuntimeVm::from(&vm),
         })?;
-        self.notice = format!("Asked Windows to shut down “{}”", vm.name);
+        self.notice = format!(
+            "Asked Windows to shut down “{}”; Shift+S forces it off if Windows ignores this",
+            vm.name
+        );
         Ok(())
     }
 
@@ -634,10 +641,20 @@ impl App {
 
     fn open_display(&mut self) -> Result<()> {
         let vm = self.selected_vm().context("no VM selected")?.clone();
-        if self.status(vm.id).is_active() {
-            bail!("stop the VM before changing its display adapter");
-        }
         let profile = vm.display.next();
+        if self.status(vm.id).is_active() {
+            self.modal = Some(Modal::Confirm {
+                title: " Change display integration ".into(),
+                message: format!(
+                    "“{}” is running. The display adapter ({} → {}) can only change while it is stopped. Ask Windows to shut down now? Press v again once it has stopped.",
+                    vm.name,
+                    vm.display.label(),
+                    profile.label()
+                ),
+                action: ConfirmAction::Shutdown(vm.id),
+            });
+            return Ok(());
+        }
         if profile == DisplayProfile::SpiceAutoResize {
             let drivers = virtio_iso_path(&self.store);
             if !drivers.is_file() {
@@ -1208,6 +1225,16 @@ impl App {
                 })?;
                 self.statuses.insert(id, RuntimeStatus::Stopped);
                 self.notice = format!("Powered off “{}”", vm.name);
+            }
+            ConfirmAction::Shutdown(id) => {
+                let vm = self.vm(id)?.clone();
+                self.helper_request(Request::Shutdown {
+                    vm: RuntimeVm::from(&vm),
+                })?;
+                self.notice = format!(
+                    "Asked Windows to shut down “{}”; press v once it has stopped (Shift+S forces it off)",
+                    vm.name
+                );
             }
             ConfirmAction::Finalize(id) => {
                 if self.status(id).is_active() {
@@ -1785,9 +1812,9 @@ fn draw_footer(frame: &mut ratatui::Frame, app: &App, area: Rect) {
         .selected_vm()
         .is_some_and(|vm| vm.install_iso.is_some() || vm.virtio_iso.is_some());
     let keys = if media {
-        " Enter start/open  s stop  f detach media  v display  u share  a add  c clone  n snapshot  R restore  g network  d delete  ? help "
+        " Enter start/open  s stop  S force off  f detach media  v display  u share  a add  c clone  n snapshot  R restore  g network  d delete  ? help "
     } else {
-        " Enter start/open  s stop  v display  u share  a add  c clone  n snapshot  R restore  g network  d delete  ? help "
+        " Enter start/open  s stop  S force off  v display  u share  a add  c clone  n snapshot  R restore  g network  d delete  ? help "
     };
     let notice_color = if app.notice.starts_with("Error:") {
         app.theme.red

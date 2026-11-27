@@ -1,6 +1,6 @@
 use std::fs;
 use std::io::{Read, Write};
-use std::os::unix::fs::OpenOptionsExt;
+use std::os::unix::fs::{FileTypeExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
@@ -151,7 +151,16 @@ pub fn launch_viewer(uri: &str) -> Result<()> {
     if !uri.starts_with("spice://127.0.0.1:") {
         bail!("refusing a non-local VM console address");
     }
-    Command::new("/usr/bin/remote-viewer")
+    let mut command = Command::new("/usr/bin/remote-viewer");
+    if std::env::var_os("WAYLAND_DISPLAY").is_none() && std::env::var_os("DISPLAY").is_none() {
+        // Started from a tmux server or SSH session that never saw the
+        // desktop: borrow the user's Wayland socket so the window can open.
+        let socket = wayland_socket().context(
+            "no graphical display found (WAYLAND_DISPLAY and DISPLAY are unset); run qemu-tui from a desktop terminal",
+        )?;
+        command.env("WAYLAND_DISPLAY", socket);
+    }
+    command
         .args(VIEWER_ARGS)
         .args(["--title", "Windows VM — qemu-tui", uri])
         .stdin(Stdio::null())
@@ -160,6 +169,24 @@ pub fn launch_viewer(uri: &str) -> Result<()> {
         .spawn()
         .context("opening virt-viewer")?;
     Ok(())
+}
+
+fn wayland_socket() -> Option<String> {
+    let runtime = std::env::var_os("XDG_RUNTIME_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(format!("/run/user/{}", unsafe { libc::getuid() })));
+    let mut sockets: Vec<String> = fs::read_dir(runtime)
+        .ok()?
+        .filter_map(|entry| entry.ok())
+        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_socket()))
+        .filter_map(|entry| entry.file_name().into_string().ok())
+        .filter(|name| {
+            name.strip_prefix("wayland-")
+                .is_some_and(|n| n.bytes().all(|b| b.is_ascii_digit()) && !n.is_empty())
+        })
+        .collect();
+    sockets.sort();
+    sockets.into_iter().next()
 }
 
 pub fn allocated_bytes(path: &Path) -> Result<u64> {
